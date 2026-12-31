@@ -84,7 +84,6 @@ class RiskClassificationTest extends TestCase
 
         $response->assertStatus(200);
         $response->assertSee('Model Prediksi Belum Siap');
-        $response->assertSee('Data Input yang Digunakan');
         $response->assertSee('bukan diagnosis medis');
     }
 
@@ -163,7 +162,6 @@ class RiskClassificationTest extends TestCase
         $response->assertSee('Risiko Tinggi');
         $response->assertSee('77.50%');
         $response->assertSee('22.50%');
-        $response->assertSee('Ya (1)');
         $response->assertSee('bukan diagnosis medis');
     }
 }

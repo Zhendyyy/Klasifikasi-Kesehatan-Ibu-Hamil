@@ -41,6 +41,31 @@ FEATURE_COLUMNS = [
     "HeartRate",
 ]
 
+FEATURE_ALIAS_TO_API = {
+    "Age": "Age",
+    "SystolicBP": "SystolicBP",
+    "Systolic BP": "SystolicBP",
+    "DiastolicBP": "DiastolicBP",
+    "Diastolic": "DiastolicBP",
+    "BS": "BS",
+    "BodyTemp": "BodyTemp",
+    "Body Temp": "BodyTemp",
+    "BMI": "BMI",
+    "Previous Complications": "Previous Complications",
+    "Preexisting Diabetes": "Preexisting Diabetes",
+    "Gestational Diabetes": "Gestational Diabetes",
+    "Mental Health": "Mental Health",
+    "HeartRate": "HeartRate",
+    "Heart Rate": "HeartRate",
+}
+
+LABEL_NORMALIZATION = {
+    "low": "Low Risk",
+    "low risk": "Low Risk",
+    "high": "High Risk",
+    "high risk": "High Risk",
+}
+
 
 class PregnancyFeatures(BaseModel):
     model_config = ConfigDict(populate_by_name=True)
@@ -139,13 +164,34 @@ def predict(features: PregnancyFeatures) -> JSONResponse:
     X = pd.DataFrame([row], columns=FEATURE_COLUMNS)
 
     try:
-        raw_pred = model.predict(X)[0]
-        risk_level = str(raw_pred)
+        estimator = model["model"] if isinstance(model, dict) and "model" in model else model
+        class_mapping = model.get("class_mapping", {}) if isinstance(model, dict) else {}
+        model_features = (
+            model.get("feature_names")
+            if isinstance(model, dict) and model.get("feature_names")
+            else getattr(estimator, "feature_names_in_", None)
+        )
+
+        if model_features is not None:
+            target_columns = [str(col) for col in model_features]
+            aligned_row = {
+                col: row[FEATURE_ALIAS_TO_API.get(col, col)] for col in target_columns
+            }
+            X = pd.DataFrame([aligned_row], columns=target_columns)
+
+        def format_label(raw_label: Any) -> str:
+            key = raw_label.item() if hasattr(raw_label, "item") else raw_label
+            mapped = class_mapping.get(key, class_mapping.get(str(key), key))
+            text = str(mapped).strip()
+            return LABEL_NORMALIZATION.get(text.lower(), text)
+
+        raw_pred = estimator.predict(X)[0]
+        risk_level = format_label(raw_pred)
 
         probabilities: Optional[Dict[str, float]] = None
-        if hasattr(model, "predict_proba"):
-            probs = model.predict_proba(X)[0]
-            classes = [str(c) for c in model.classes_]
+        if hasattr(estimator, "predict_proba"):
+            probs = estimator.predict_proba(X)[0]
+            classes = [format_label(c) for c in estimator.classes_]
             probabilities = {
                 cls: round(float(prob) * 100.0, 2) for cls, prob in zip(classes, probs)
             }

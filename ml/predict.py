@@ -47,13 +47,39 @@ def main() -> None:
         raw_input = sys.stdin.read()
         data = json.loads(raw_input)
         X = prepare_features_dataframe([data])
-        pipeline = joblib.load(model_path)
-        prediction = str(pipeline.predict(X)[0])
+        loaded = joblib.load(model_path)
+        estimator = loaded["model"] if isinstance(loaded, dict) and "model" in loaded else loaded
+        class_mapping = loaded.get("class_mapping", {}) if isinstance(loaded, dict) else {}
+        model_features = (
+            loaded.get("feature_names")
+            if isinstance(loaded, dict) and loaded.get("feature_names")
+            else getattr(estimator, "feature_names_in_", None)
+        )
+
+        if model_features is not None:
+            alias_map = {
+                "Systolic BP": "SystolicBP",
+                "Diastolic": "DiastolicBP",
+                "Body Temp": "BodyTemp",
+                "Heart Rate": "HeartRate",
+            }
+            target_columns = [str(col) for col in model_features]
+            X = X.rename(columns={v: k for k, v in alias_map.items() if k in target_columns})[target_columns]
+
+        label_norm = {"low": "Low Risk", "low risk": "Low Risk", "high": "High Risk", "high risk": "High Risk"}
+
+        def format_label(raw_label):
+            key = raw_label.item() if hasattr(raw_label, "item") else raw_label
+            mapped = class_mapping.get(key, class_mapping.get(str(key), key))
+            text = str(mapped).strip()
+            return label_norm.get(text.lower(), text)
+
+        prediction = format_label(estimator.predict(X)[0])
 
         probabilities = None
-        if hasattr(pipeline, "predict_proba"):
-            probs = pipeline.predict_proba(X)[0]
-            classes = [str(c) for c in pipeline.classes_]
+        if hasattr(estimator, "predict_proba"):
+            probs = estimator.predict_proba(X)[0]
+            classes = [format_label(c) for c in estimator.classes_]
             probabilities = {
                 cls: round(float(prob) * 100.0, 2) for cls, prob in zip(classes, probs)
             }
